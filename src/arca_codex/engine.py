@@ -47,8 +47,12 @@ class Engine:
             "issuer": self.profile.issuer.model_dump(mode="json"),
             "point_of_sale": self.profile.point_of_sale,
             "invoice": inv.model_dump(mode="json"),
-            "notice": "Borrador sin CAE. El detalle de servicios se conserva localmente; "
-            "WSFEv1 recibe importes y datos fiscales, no la descripción de ítems.",
+            "notice": (
+                "Borrador sin CAE. Detalle del producto conservado localmente."
+                if inv.product
+                else "Borrador sin CAE. El detalle de servicios se conserva localmente; "
+                "WSFEv1 recibe importes y datos fiscales, no la descripción de ítems."
+            ),
         }
 
     def prepare(self, data, request_key):
@@ -62,6 +66,8 @@ class Engine:
                 for k in ("voucher_type", "recipient_cuit", "total", "service_from", "service_to")
             }
         )
+        if product := inv_data.get("product"):
+            fp = digest({"sale_id": product["sale_id"], "recipient": inv_data["recipient_cuit"]})
         with self.lock(), database(self.root) as db:
             rows = db.execute(
                 "SELECT * FROM drafts WHERE tenant=? AND (request_key=? OR "

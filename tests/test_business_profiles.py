@@ -192,3 +192,75 @@ def test_doctor_rejects_wrong_or_blocked_point(tmp_path, profile, monkeypatch, p
     with pytest.raises(SystemExit) as error:
         cli.main()
     assert error.value.code == 1
+
+
+def product_sale(invoice, kind=1):
+    data = business_invoice(invoice, kind)
+    for key in ("service_from", "service_to", "due_date"):
+        data.pop(key)
+    data.update(
+        description="Artículo sintético",
+        product={
+            "ordinary_sale_confirmed": True,
+            "quantity": 4,
+            "unit_price": "250" if kind == 1 else "302.50",
+            "sale_id": "PED-001",
+        },
+    )
+    return data
+
+
+@pytest.mark.parametrize("kind,price", [(1, "250,00"), (6, "302,50")])
+def test_product_reconciliation_pdf_and_delivery(tmp_path, profile, invoice, arca, kind, price):
+    from arca_codex.delivery import filing_period, prepare_email
+
+    data = product_sale(invoice, kind)
+    arca.iva_conditions = lambda voucher_class: [
+        {"Id": data["recipient_iva_id"], "Desc": data["recipient_iva_label"]}
+    ]
+    arca.vat_rates = lambda: [{"Id": "5"}]
+    e = Engine(business_profile(profile), tmp_path, arca)
+    draft = e.prepare(data, "product-test-001")
+    with pytest.raises(ValueError, match="idempotencia"):
+        e.prepare({**data, "description": "Otra cosa"}, "product-test-002")
+    arca.fail = True
+    assert e.emit(draft["draft_id"], draft["confirmation"])["state"] == "uncertain"
+    result = e.reconcile(draft["draft_id"])
+    assert result["state"] == "authorized" and arca.calls == 1
+    assert (
+        arca.remote["Concepto"] == 1
+        and arca.remote["CondicionIVAReceptorId"] == data["recipient_iva_id"]
+    )
+    assert not {"FchServDesde", "FchServHasta", "FchVtoPago"} & arca.remote.keys()
+    summary = result["summary"]
+    path = tmp_path / "producto.pdf"
+    render_invoice(summary, result["result"], path)
+    text = PdfReader(path).pages[0].extract_text()
+    for x in ("Artículo sintético", "4 u.", "Venta de productos", price, "1.210,00"):
+        assert x in text
+    assert "Período facturado" not in text
+    assert filing_period(summary) == data["invoice_date"]
+    msg = prepare_email(
+        tmp_path, e.get(draft["draft_id"]), path, name="Prueba", email="test@example.com"
+    )
+    assert "producto" in msg["body"] and "4 unidades" in msg["body"]
+    assert "Período:" not in msg["body"]
+
+
+def test_product_limits(invoice):
+    from datetime import date
+
+    data = product_sale(invoice)
+    for change in ({"quantity": 0}, {"quantity": 1.5}, {"unit_price": "251"}, {"sale_id": ""}):
+        with pytest.raises(ValidationError):
+            Invoice(**{**data, "product": {**data["product"], **change}})
+    with pytest.raises(ValidationError):
+        Invoice(**{**data, "service_from": data["invoice_date"]})
+    with pytest.raises(ValidationError):
+        Invoice(**{**invoice, "product": data["product"]})
+    inv = Invoice(**data)
+    inv.validate_issue_date(date(2026, 10, 11))
+    with pytest.raises(ValueError, match="ventana"):
+        inv.validate_issue_date(date(2026, 10, 10))
+    with pytest.raises(ValueError, match="mes"):
+        Invoice(**{**data, "invoice_date": "2026-11-01"}).validate_issue_date(date(2026, 10, 31))

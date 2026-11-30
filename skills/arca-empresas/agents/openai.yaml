@@ -1,4 +1,4 @@
 interface:
-  display_name: "ARCA: facturar servicios de empresas"
+  display_name: "ARCA: facturar para empresas"
   short_description: "Preparar facturas A, B o C según el régimen del emisor"
-  default_prompt: "Usá $arca-empresas para preparar una factura de servicios y revisar su IVA antes de emitir."
+  default_prompt: "Usá $arca-empresas para preparar una factura y revisar su IVA antes de emitir."

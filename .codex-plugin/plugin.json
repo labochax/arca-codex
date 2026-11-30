@@ -1,6 +1,6 @@
 {
   "name": "arca-codex",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Facturas de servicios A/B/C, perfiles autorizados y control preventivo del monotributo con ARCA.",
   "author": {
     "name": "José Piccardo"

@@ -18,8 +18,26 @@
 | Un tercero de cualquiera de los anteriores | Los del régimen representado | Relación WSFE válida y perfil propio |
 
 Las variantes M, A con retenciones/leyendas especiales, FCE A/B, E, notas de crédito/débito,
-productos, moneda extranjera, varias alícuotas o conceptos exentos/no gravados mezclados
+ventas con varios artículos, moneda extranjera, varias alícuotas o conceptos exentos/no gravados mezclados
 no están soportadas. No convertir una operación fuera de alcance para hacerla pasar.
+
+## Venta de productos
+
+Para una venta interna en pesos de un solo artículo por un responsable inscripto, usar
+factura A o B común. Ejemplo A: 4 unidades a $250 netos, neto $1.000, IVA 21% $210,
+total $1.210. En B el precio ingresado para el mismo ejemplo es $302,50 final por unidad.
+Además de los datos habituales de A/B, usar la descripción del artículo y:
+
+```json
+{"product":{"quantity":4,"unit_price":"250.00","sale_id":"PED-001","ordinary_sale_confirmed":true}}
+```
+
+Confirmar primero que corresponde una factura común sin percepciones ni requisitos
+especiales. Conservar el mismo identificador del pedido del cliente en cada reintento.
+No incluir período ni vencimiento de servicios. El PDF se archiva por fecha de emisión.
+No se admiten varios artículos, ventas mixtas, descuentos separados, productos en
+facturas C ni ventas que requieran FCE. No dividir una operación para hacerla entrar.
+Probar primero en homologación. [Manual WSFEv1 de ARCA](https://www.arca.gob.ar/fe/ayuda/homologacion_externa.asp).
 
 ## Control del monotributo
 

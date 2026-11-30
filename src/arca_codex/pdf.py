@@ -295,10 +295,16 @@ def render_invoice(
     story += [
         info,
         Spacer(1, 3 * mm),
-        p(
-            f"Período facturado: {display_date(inv['service_from'])} al {display_date(inv['service_to'])}"
+        *(
+            [p("Venta de productos")]
+            if inv.get("product")
+            else [
+                p(
+                    f"Período facturado: {display_date(inv['service_from'])} al {display_date(inv['service_to'])}"
+                ),
+                p(f"Vencimiento para el pago: {display_date(inv['due_date'])}"),
+            ]
         ),
-        p(f"Vencimiento para el pago: {display_date(inv['due_date'])}"),
         Spacer(1, 3 * mm),
     ]
     lines = Table(
@@ -311,10 +317,17 @@ def render_invoice(
             ],
             [
                 p(inv["description"]),
-                p("1 unidad", "Quantity"),
+                p(
+                    f"{inv['product']['quantity']} u." if inv.get("product") else "1 unidad",
+                    "Quantity",
+                ),
                 p(
                     "$ "
-                    + amount(inv.get("net_amount") if inv["voucher_type"] == 1 else inv["total"]),
+                    + amount(
+                        inv["product"]["unit_price"]
+                        if inv.get("product")
+                        else (inv.get("net_amount") if inv["voucher_type"] == 1 else inv["total"])
+                    ),
                     "Money",
                 ),
                 p(

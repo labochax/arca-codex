@@ -82,8 +82,28 @@ class Profile(StrictModel):
         return self
 
 
+def positive_money(value: str) -> str:
+    if not re.fullmatch(r"[0-9]{1,13}(\.[0-9]{1,2})?", value):
+        raise ValueError('Importe: texto decimal sin miles, por ejemplo "1234.56"')
+    if Decimal(value) <= 0:
+        raise ValueError("Importe debe ser positivo")
+    return f"{Decimal(value):.2f}"
+
+
+class ProductLine(StrictModel):
+    """One domestic article sold by the unit. A: net unit price; B: final unit price."""
+
+    ordinary_sale_confirmed: Literal[True] = Field(
+        description="Confirmar que corresponde A/B común, sin FCE, percepciones ni requisitos especiales."
+    )
+    quantity: int = Field(strict=True, ge=1, le=999999)
+    unit_price: str
+    sale_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,50}$")
+    _price = field_validator("unit_price")(positive_money)
+
+
 class Invoice(StrictModel):
-    """Deliberately narrow: one service line, ARS, identified domestic recipient."""
+    """Deliberately narrow: one service or domestic product line, ARS, identified domestic recipient."""
 
     voucher_type: Literal[1, 6, 11, 211]
     recipient_cuit: str
@@ -96,9 +116,10 @@ class Invoice(StrictModel):
     vat_id: Literal[3, 4, 5, 6] | None = None
     vat_amount: str | None = None
     invoice_date: date
-    service_from: date
-    service_to: date
-    due_date: date
+    product: ProductLine | None = None
+    service_from: date | None = None
+    service_to: date | None = None
+    due_date: date | None = None
     description: str = Field(min_length=1, max_length=700)
     sale_condition: str = Field(min_length=1, max_length=100)
     payment_received_on: date | None = None
@@ -109,14 +130,7 @@ class Invoice(StrictModel):
 
     _cuit = field_validator("recipient_cuit")(cuit_valid)
 
-    @field_validator("total")
-    @classmethod
-    def money(cls, value: str) -> str:
-        if not re.fullmatch(r"[0-9]{1,13}(\.[0-9]{1,2})?", value):
-            raise ValueError('Importe: texto decimal sin miles, por ejemplo "1234.56"')
-        if Decimal(value) <= 0:
-            raise ValueError("Importe debe ser positivo")
-        return f"{Decimal(value):.2f}"
+    money = field_validator("total")(staticmethod(positive_money))
 
     @field_validator("net_amount", "vat_amount")
     @classmethod
@@ -129,6 +143,8 @@ class Invoice(StrictModel):
 
     def model_dump(self, *args, **kwargs):
         result = super().model_dump(*args, **kwargs)
+        if self.product is None:
+            result.pop("product", None)  # Preserve historical summary hashes.
         if self.voucher_type in (11, 211):
             for key in ("net_amount", "vat_id", "vat_amount"):
                 result.pop(key, None)  # Byte-compatible historical C summaries.
@@ -156,9 +172,19 @@ class Invoice(StrictModel):
                 )
         elif any(x is not None for x in (self.net_amount, self.vat_id, self.vat_amount)):
             raise ValueError("Una factura C no discrimina IVA")
-        if self.service_to < self.service_from:
+        if self.product is not None:
+            if self.voucher_type not in (1, 6):
+                raise ValueError("Productos: solo factura A/B común")
+            if any(v is not None for v in (self.service_from, self.service_to, self.due_date)):
+                raise ValueError("Productos: omitir período de servicio y vencimiento")
+            subtotal = self.net_amount if self.voucher_type == 1 else self.total
+            if Decimal(self.product.unit_price) * self.product.quantity != Decimal(subtotal):
+                raise ValueError("Cantidad por precio unitario no coincide con el subtotal")
+        elif None in (self.service_from, self.service_to, self.due_date):
+            raise ValueError("Servicio requiere período y vencimiento")
+        elif self.service_to < self.service_from:
             raise ValueError("El período de servicio está invertido")
-        if self.due_date < self.invoice_date:
+        if self.due_date is not None and self.due_date < self.invoice_date:
             raise ValueError("El vencimiento no puede ser anterior a la emisión")
         if self.voucher_type == 211:
             if not self.cbu or not self.transfer:
@@ -169,9 +195,14 @@ class Invoice(StrictModel):
         return self
 
     def validate_issue_date(self, current_date: date | None = None):
-        delta = (self.invoice_date - (current_date or today())).days
+        current_date = current_date or today()
+        delta = (self.invoice_date - current_date).days
         # WSFEv1 v4.7, CbteFch. FCE overrides the ordinary services window.
         low, high = (-5, 1) if self.voucher_type == 211 else (-10, 10)
+        if self.product:
+            low, high = -5, 5
+            if self.invoice_date.strftime("%Y%m") != current_date.strftime("%Y%m"):
+                raise ValueError("Productos: emitir en el mes de presentación")
         if not low <= delta <= high:
             raise ValueError(
                 f"Fecha fuera de la ventana ARCA ({low} a +{high} días). "
@@ -180,7 +211,7 @@ class Invoice(StrictModel):
 
     def detail(self, number: int) -> dict:
         d = dict(
-            Concepto=2,
+            Concepto=1 if self.product else 2,
             DocTipo=80,
             DocNro=int(self.recipient_cuit),
             CbteDesde=number,
@@ -192,9 +223,15 @@ class Invoice(StrictModel):
             ImpOpEx="0.00",
             ImpTrib="0.00",
             ImpIVA=self.vat_amount or "0.00",
-            FchServDesde=self.service_from.strftime("%Y%m%d"),
-            FchServHasta=self.service_to.strftime("%Y%m%d"),
-            FchVtoPago=self.due_date.strftime("%Y%m%d"),
+            **(
+                {
+                    "FchServDesde": self.service_from.strftime("%Y%m%d"),
+                    "FchServHasta": self.service_to.strftime("%Y%m%d"),
+                    "FchVtoPago": self.due_date.strftime("%Y%m%d"),
+                }
+                if not self.product
+                else {}
+            ),
             MonId="PES",
             MonCotiz="1",
             CondicionIVAReceptorId=self.recipient_iva_id,

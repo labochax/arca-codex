@@ -17,7 +17,7 @@ from .storage import data_home, load_profile
 
 mcp = FastMCP(
     "ARCA Codex",
-    instructions="Facturas A/B/C y FCE C de servicios en ARS según régimen del emisor. "
+    instructions="Facturas A/B/C y FCE C de servicios; productos en el mercado interno en A/B común. Moneda ARS. "
     "Consultar revenue_status para monotributo y mostrar advertencias antes de emitir. "
     "Preparar y mostrar datos antes de emitir. Nunca pedir claves, certificados o contraseñas por chat. "
     "Ante estado uncertain usar reconcile_invoice; nunca reintentar la emisión. "
@@ -303,7 +303,7 @@ def export_invoice_pdf(draft_id: str, emission_place: str | None = None) -> dict
 def invoice_output_options(
     draft_id: str, filing_period: str | None = None, output_directory: str | None = None
 ) -> dict[str, Any]:
-    """Proponer nombre por período del servicio y carpeta privada recordada, sin guardar allí.
+    """Proponer nombre por período del servicio o fecha de venta de productos, y carpeta privada recordada, sin guardar allí.
 
     Preguntar si el período/fecha del nombre y carpeta están bien o se deben cambiar.
     filing_period admite AAAA-MM, AAAA-MM-DD o AAAA-MM-DD_al_AAAA-MM-DD.
