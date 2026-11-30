@@ -85,7 +85,8 @@ por correo u otra vía sin autorización específica.
 Para FCE pasar el lugar confirmado en `emission_place`; la exportación verifica
 la vinculación entre resumen y respuesta persistida. No fabricar una vinculación
 para resultados antiguos que no la tengan. La regla de 21 días está verificada
-solo hasta el 31/10/2026; revisar normativa para fechas posteriores.
+del 01/11/2025 al 31/10/2026 por Resolución 219/2025 y del 01/11/2026 al
+31/10/2027 por Resolución 424/2026. Revisar normativa fuera de esos intervalos.
 El envío FCE comprueba esa vigencia tanto para la fecha del comprobante como para
 el día del envío, incluso si se intenta emitir con fecha anterior. La exportación
 de un comprobante histórico usa su fecha original y el lugar conservado.

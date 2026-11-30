@@ -81,9 +81,9 @@ def test_amount_in_words(value, words):
 
 
 def test_rule_dates_and_independent_circulation_legends():
-    for d in ("2025-11-01", "2026-10-24", "2026-10-31"):
+    for d in ("2025-11-01", "2026-10-31", "2026-11-01", "2027-10-31"):
         assert acceptance_days(d) == 21
-    for d in ("2025-10-31", "2026-11-01"):
+    for d in ("2025-10-31", "2027-11-01"):
         with pytest.raises(ValueError, match="vigencia"):
             acceptance_days(d)
     assert "Sistema de Circulación Abierta" in circulation_legend("SCA")
@@ -208,6 +208,20 @@ def test_visible_dates_are_day_month_year_without_changing_fiscal_data(
     assert summary == before_summary and result == before_result
 
 
+@pytest.mark.parametrize("issued", ["2026-11-01", "2027-10-31"])
+def test_extended_rule_cited_in_final_pdf(summary, tmp_path, issued):
+    summary["invoice"].update(invoice_date=issued, due_date=issued)
+    reply = simulated_reply(summary)
+    reply["FeDetResp"]["FECAEDetResponse"]["CAEFchVto"] = issued.replace("-", "")
+    result = make_authorization(summary, reply)
+    path = tmp_path / "fce-regla-424.pdf"
+    render_invoice(summary, result, path, emission_place="Localidad de prueba")
+    text = " ".join(PdfReader(path).pages[0].extract_text().split())
+    assert "21 días corridos" in text
+    assert "Resolución 424/2026, vigente del 01-11-2026 al 31-10-2027" in text
+    assert "219/2025" not in text
+
+
 def test_missing_place_or_unbound_result_cannot_export(summary, tmp_path):
     result = make_authorization(summary, simulated_reply(summary))
     with pytest.raises(ValueError, match="lugar de emisión"):
@@ -310,7 +324,7 @@ def test_prepared_pdf_uses_persisted_number_and_preserves_journal(
 
 def test_future_fce_is_blocked_and_long_content_stays_legible(summary, tmp_path):
     future = copy.deepcopy(summary)
-    future["invoice"].update(invoice_date="2026-11-01", due_date="2026-11-20")
+    future["invoice"].update(invoice_date="2027-11-01", due_date="2027-11-20")
     with pytest.raises(ValueError, match="vigencia"):
         render_invoice(future, None, tmp_path / "future.pdf")
     summary["invoice"]["description"] = ("Servicio de prueba con descripción extensa. " * 20)[:700]

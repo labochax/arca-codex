@@ -65,7 +65,14 @@ def configure(root, profile, policy):
         or policy.coverage_from > policy.coverage_through
     ):
         raise ValueError("La cobertura confirmada requiere fechas válidas desde/hasta")
-    data = {"issuer_cuit": profile.issuer.cuit, "policy": policy.model_dump(mode="json")}
+    confirmed_on = models.today() if policy.coverage_confirmed else None
+    if confirmed_on and policy.coverage_through > confirmed_on:
+        raise ValueError("La cobertura confirmada no puede terminar en una fecha futura")
+    data = {
+        "issuer_cuit": profile.issuer.cuit,
+        "policy": policy.model_dump(mode="json"),
+        "confirmed_on": confirmed_on.isoformat() if confirmed_on else None,
+    }
     with FileLock(str(root / "issuance.lock"), timeout=45):
         write_private(root / "revenue-policy.json", json.dumps(data).encode())
     return {"configured": True, **data, "notice": "No modifica la categoría registrada en ARCA"}
@@ -120,9 +127,12 @@ def import_entries(root, profile, entries):
             previous = db.execute(
                 "SELECT data FROM revenue_imports WHERE identity=?", (entry.identity,)
             ).fetchone()
-            if previous and json.loads(previous[0]) != json.loads(value):
-                raise ValueError("Comprobante ya importado con datos diferentes; revisar origen")
-            if not previous:
+            if previous:
+                stored = RevenueEntry.model_validate_json(previous[0])
+                # Source is a provenance label, not part of the fiscal record.
+                if stored.model_dump(exclude={"source"}) != entry.model_dump(exclude={"source"}):
+                    raise ValueError("Comprobante ya importado con datos diferentes; revisar origen")
+            else:
                 db.execute("INSERT INTO revenue_imports VALUES (?,?)", (entry.identity, value))
                 imported += 1
         db.commit()
@@ -218,10 +228,17 @@ def report(root, profile, *, as_of=None, candidate=None, monthly_projection=None
     threshold = min(personal, official)
     warnings = []
     stale = not EFFECTIVE_FROM <= as_of <= REVIEW_BY or models.today() > REVIEW_BY
+    # Pre-fix policies have no trustworthy confirmation date. Require a new
+    # attestation even if their previously future cutoff has since passed.
+    stamp = saved.get("confirmed_on")
+    confirmed_on = date.fromisoformat(stamp) if stamp else None
     covered = bool(
         policy.coverage_confirmed
+        and confirmed_on
+        and policy.coverage_from
+        and policy.coverage_through
         and policy.coverage_from <= start
-        and policy.coverage_through >= as_of
+        and as_of <= policy.coverage_through <= confirmed_on <= models.today()
     )
     if profile.issuer.activity_start > start:
         warnings.append(

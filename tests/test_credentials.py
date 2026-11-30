@@ -172,7 +172,10 @@ def test_import_existing_pair_reencrypts_and_preserves_originals(tmp_path, monke
         import_pair(tmp_path / "other", "30712345671", "homologacion", certfile, keyfile, "")
 
 
-def test_wsaa_shared_certificate_cache_keeps_represented_cuit(tmp_path, profile, monkeypatch):
+@pytest.mark.parametrize("shared_minutes", [None, -5, 2, 60])
+def test_wsaa_shared_certificate_cache_keeps_represented_cuit(
+    tmp_path, profile, monkeypatch, shared_minutes
+):
     import json
     from types import SimpleNamespace
 
@@ -198,11 +201,24 @@ def test_wsaa_shared_certificate_cache_keeps_represented_cuit(tmp_path, profile,
             }
         ),
     )
+    shared = f"ticket:homologacion:{fingerprint}:wsfe"
+    if shared_minutes is not None:
+        backend.set_password(
+            SERVICE,
+            shared,
+            json.dumps({
+                "token": "SHARED",
+                "sign": "SHARED_SIGN",
+                "expirationTime": (datetime.now(UTC) + timedelta(minutes=shared_minutes)).isoformat(),
+            }),
+        )
     first = Wsaa(profile, tmp_path).ticket()
     other = profile.model_copy(deep=True)
     other.issuer.cuit = "30712345671"
     second = Wsaa(other, tmp_path / "other").ticket()
-    assert first["Token"] == second["Token"] == "TEST"
+    expected = "SHARED" if shared_minutes == 60 else "TEST"
+    assert first["Token"] == second["Token"] == expected
+    assert json.loads(backend.get_password(SERVICE, shared))["token"] == expected
     assert first["Cuit"] == 20123456786
     assert second["Cuit"] == 30712345671
     assert backend.get_password(SERVICE, legacy)

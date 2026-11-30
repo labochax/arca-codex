@@ -26,6 +26,7 @@ from .authorization import validate_authorization
 from .models import Invoice
 from .representation import (
     acceptance_legend,
+    acceptance_rule,
     amount_in_words,
     circulation_legend,
     validate_emission_place,
@@ -402,7 +403,7 @@ def render_invoice(
             Spacer(1, 2 * mm),
             p("Aceptación y carácter ejecutivo - Ley 27.440, art. 5", "SectionLabel"),
             p(legal_legend, "Small"),
-            p("Plazo: Resolución 219/2025, vigente del 01-11-2025 al 31-10-2026.", "Small"),
+            p(acceptance_rule(inv["invoice_date"]).citation(), "Small"),
             Spacer(1, 2 * mm),
             p("Circulación - Resolución 103/2020, art. 3, inc. b", "SectionLabel"),
             p(circulation_legend(inv["transfer"]), "Small"),

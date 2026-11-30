@@ -174,8 +174,10 @@ uv run python scripts/pdf_sample.py
 
 El script conserva el resumen, usa una autorización simulada solo en memoria y
 marca la muestra SIN VALIDEZ FISCAL / CAE SIMULADO. No escribe el diario. La regla
-de 21 días para FCE está verificada solo entre 01/11/2025 y 31/10/2026: fuera de
-ese intervalo se exige revisar normativa antes de generar la representación.
+de 21 días para FCE está verificada desde 01/11/2025 hasta 31/10/2027 inclusive.
+El PDF cita la resolución que corresponde a su fecha: 219/2025 o, desde el
+01/11/2026, [424/2026](https://www.argentina.gob.ar/normativa/nacional/norma-431777/texto).
+Fuera de los períodos verificados se exige revisar la normativa.
 Antes de enviar una FCE se verifica también el día actual; no se solicita CAE
 fuera del período verificado, aunque se use una fecha anterior en el comprobante.
 Esto no impide reexportar un comprobante histórico ya autorizado.

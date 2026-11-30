@@ -42,7 +42,7 @@ def setup_policy(root, p, category="A", **kwargs):
         RevenuePolicy(
             category=category,
             coverage_from="2025-10-01",
-            coverage_through="2026-10-31",
+            coverage_through="2026-10-16",
             coverage_confirmed=True,
             **kwargs,
         ),
@@ -55,6 +55,38 @@ def test_all_categories_are_available(tmp_path, profile, category):
     status = report(tmp_path, profile)
     assert status["official_category_limit"] == str(LIMITS[category])
     assert status["coverage_confirmed"]
+
+
+def test_coverage_must_end_by_today_and_needs_renewal(tmp_path, profile, monkeypatch):
+    setup_policy(tmp_path, profile)
+    path = tmp_path / "revenue-policy.json"
+    previous = path.read_bytes()
+    policy = RevenuePolicy(
+        category="A", coverage_from="2025-10-01", coverage_through="2026-10-17",
+        coverage_confirmed=True,
+    )
+    with pytest.raises(ValueError, match="futura"):
+        configure(tmp_path, profile, policy)
+    assert path.read_bytes() == previous
+    assert report(tmp_path, profile)["coverage_confirmed"]
+    monkeypatch.setattr("arca_codex.models.today", lambda: date(2026, 10, 17))
+    assert report(tmp_path, profile)["blocked"]
+    configure(tmp_path, profile, policy)
+    assert not report(tmp_path, profile)["blocked"]
+
+
+def test_old_coverage_cannot_become_valid_by_waiting(tmp_path, profile, monkeypatch):
+    setup_policy(tmp_path, profile)
+    path = tmp_path / "revenue-policy.json"
+    saved = json.loads(path.read_text())
+    del saved["confirmed_on"]
+    saved["policy"]["coverage_through"] = "2026-10-31"
+    path.write_text(json.dumps(saved))
+    for day in (16, 31):
+        monkeypatch.setattr("arca_codex.models.today", lambda d=day: date(2026, 10, d))
+        assert report(tmp_path, profile)["blocked"]
+    configure(tmp_path, profile, RevenuePolicy.model_validate(saved["policy"]))
+    assert report(tmp_path, profile)["coverage_confirmed"]
 
 
 def test_missing_history_is_never_a_green_light(tmp_path, profile):
@@ -91,6 +123,19 @@ def test_import_is_atomic_and_idempotent(tmp_path, profile):
     with pytest.raises(ValueError, match="diferentes"):
         import_entries(tmp_path, p, [entry(2), entry(1, "101.00")])
     setup_policy(tmp_path, p)
+    assert report(tmp_path, p)["known_gross_revenue"] == "100.00"
+
+
+def test_equal_fiscal_records_from_different_sources_count_once(tmp_path, profile):
+    p = production(profile)
+    setup_policy(tmp_path, p)
+    first = entry()
+    other = first.model_copy(update={"source": "Segunda exportación"})
+    assert import_entries(tmp_path, p, [first, other])["already_present"] == 1
+    assert import_entries(tmp_path, p, [other])["imported"] == 0
+    conflicting = other.model_copy(update={"invoice_date": date(2026, 10, 2)})
+    with pytest.raises(ValueError, match="diferentes"):
+        import_entries(tmp_path, p, [entry(2), conflicting])
     assert report(tmp_path, p)["known_gross_revenue"] == "100.00"
 
 

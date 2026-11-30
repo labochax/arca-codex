@@ -13,7 +13,8 @@ modificar reglas fiscales o habilitar otros comprobantes.
 | Certificados de prueba y producción | https://www.afip.gob.ar/ws/documentacion/certificados.asp |
 | Punto de venta por modalidad | https://ftp.afip.gob.ar/fe/emision-autorizacion/solicitud-autorizacion.asp |
 | QR | https://www.afip.gob.ar/fe/qr/ |
-| Revisión de representación 24/10/2026 | [Fuentes, controles y límites](REPRESENTACION.md) |
+| FCE: plazo 01/11/2026–31/10/2027 (revisado el 29/11/2026) | [Resolución 424/2026, art. 1](https://www.argentina.gob.ar/normativa/nacional/norma-431777/texto) |
+| Revisión de representación | [Fuentes, controles y límites](REPRESENTACION.md) |
 | Contexto TLS explícito de HTTPX | https://www.python-httpx.org/advanced/ssl/ |
 | Política TLS y suites de Python | https://docs.python.org/3.12/library/ssl.html |
 | Nivel de seguridad OpenSSL | https://docs.openssl.org/3.0/man3/SSL_CTX_set_security_level/ |

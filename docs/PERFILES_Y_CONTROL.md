@@ -42,7 +42,11 @@ Un límite personal es preventivo y NO modifica los topes oficiales ni la catego
 4. Confirmar con el usuario el intervalo cubierto por TODO su historial. Usar
    `configure_revenue_control` con `category`, `warning_percent` (80 por defecto),
    `personal_limit` opcional, `coverage_from`, `coverage_through` y `coverage_confirmed`.
-   La cobertura es una declaración del usuario; el programa no la certifica con ARCA.
+   Confirmar solo hasta el último día conciliado en todos los canales, nunca a futuro.
+   El control registra la fecha de confirmación (Buenos Aires). Al día siguiente del
+   cierre vuelve a bloquear hasta conciliar y ampliar la cobertura. Si se probó
+   una versión previa del PR que no registraba la fecha de confirmación, revisar
+   el intervalo y confirmarlo de nuevo; no hace falta reimportar las facturas.
 5. Consultar `revenue_status`, que muestra el acumulado de los últimos doce meses
    por fecha de comprobante, no por año calendario. Una factura atrasada, anticipos,
    ingresos devengados sin comprobante o imputaciones particulares requieren revisión
@@ -60,7 +64,9 @@ Un límite personal es preventivo y NO modifica los topes oficiales ni la catego
 Solo se suman autorizadas de producción del journal de esa carpeta y el historial
 importado. Las `sending`/`uncertain` se suman como exposición conservadora. No se cuentan
 homologación, borradores o rechazadas. La identidad CUIT/tipo/punto/número evita duplicar
-comprobantes importados y locales; una diferencia bloquea el flujo hasta revisar.
+comprobantes importados y locales. Dos exportaciones con distinta etiqueta de origen
+pero iguales datos fiscales cuentan una sola vez; se conserva la etiqueta original.
+Diferencias en fecha, importe u otros datos fiscales deben conciliarse.
 El importador es transaccional: un conflicto no deja la mitad del lote guardado.
 Las notas de crédito se registran e informan SIN deducción automática, para no crear
 margen aparente sin revisar su imputación; el resultado puede sobreestimar ingresos.
@@ -146,8 +152,9 @@ exacto. No hay cálculos automáticos de percepciones, retenciones ni liquidaci�
   delegación concreta por ARCA.
 - Conservar las aprobaciones separadas de emisión, guardado y correo; confirmar cuenta
   remitente, destinatarios y adjunto. No enviar avisos a terceros por configurar alertas.
-- La vigencia FCE C sigue su revisión independiente, actualmente hasta 31/10/2026.
-  Esta ampliación NO prolonga una norma anterior sin verificar otra fuente.
+- Para FCE C, el plazo de 21 días se verificó también del 01/11/2026 al
+  31/10/2027 ([Resolución 424/2026, art. 1](https://www.argentina.gob.ar/normativa/nacional/norma-431777/texto)).
+  El control de ingresos tiene su propia escala y fecha de revisión.
 
 Fuentes primarias verificadas el 28/10/2026:
 

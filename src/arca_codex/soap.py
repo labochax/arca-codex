@@ -160,22 +160,26 @@ class Wsaa:
         with FileLock(str(lock_dir / f"{self.profile.environment}-{fingerprint}.lock"), timeout=45):
             cache_id = f"ticket:{self.profile.environment}:{fingerprint}:wsfe"
             backend = secure_keyring()
-            cached = backend.get_password(SERVICE, cache_id)
-            if not cached:
-                # Preserve current valid tickets from older installations.
-                legacy_id = f"ticket:{self.profile.environment}:{self.profile.issuer.cuit}:{fingerprint}:wsfe"
-                cached = backend.get_password(SERVICE, legacy_id)
-            if cached:
-                ticket = json.loads(cached)
-                if datetime.fromisoformat(ticket["expirationTime"]) > datetime.now(UTC) + timedelta(
-                    minutes=3
-                ):
+            legacy_id = f"ticket:{self.profile.environment}:{self.profile.issuer.cuit}:{fingerprint}:wsfe"
+            cutoff = datetime.now(UTC) + timedelta(minutes=3)
+            for account in (cache_id, legacy_id):
+                cached = backend.get_password(SERVICE, account)
+                if not cached:
+                    continue
+                try:
+                    ticket = json.loads(cached)
+                    expires = datetime.fromisoformat(ticket["expirationTime"])
+                    if expires <= cutoff or not ticket["token"] or not ticket["sign"]:
+                        continue
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if account == legacy_id:
                     backend.set_password(SERVICE, cache_id, cached)
-                    return {
-                        "Token": ticket["token"],
-                        "Sign": ticket["sign"],
-                        "Cuit": int(self.profile.issuer.cuit),
-                    }
+                return {
+                    "Token": ticket["token"],
+                    "Sign": ticket["sign"],
+                    "Cuit": int(self.profile.issuer.cuit),
+                }
             now = datetime.now(UTC)
             tra = ET.Element("loginTicketRequest", version="1.0")
             h = ET.SubElement(tra, "header")
