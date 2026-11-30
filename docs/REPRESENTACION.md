@@ -1,4 +1,4 @@
-# Representación gráfica - revisión 24/10/2026
+# Representación gráfica - revisión del plazo FCE: 29/11/2026
 
 Alcance: Factura C (11) y FCE MiPyMEs C (211), una línea de servicios, ARS,
 receptor identificado por CUIT. Esta revisión no solicita CAE ni habilita producción.
@@ -11,7 +11,9 @@ receptor identificado por CUIT. Esta revisión no solicita CAE ni habilita produ
   lugar, fecha, vencimiento, identificación, CBU/alias, importe en letras y números,
   y leyendas de aceptación, carácter ejecutivo y transferencia de información.
 - [Resolución 219/2025, art. 1](https://biblioteca.arca.gob.ar/search/query/norma.aspx?p=t:RES%7Cn:219%7Co:144%7Ca:2025%7Cf:24/10/2025):
-  plazo excepcional de 21 días corridos entre 01/11/2025 y 31/10/2026. El cómputo
+  plazo de 21 días corridos entre 01/11/2025 y 31/10/2026.
+- [Resolución 424/2026, art. 1](https://www.argentina.gob.ar/normativa/nacional/norma-431777/texto):
+  mantiene los 21 días corridos del 01/11/2026 al 31/10/2027 inclusive. El cómputo
   depende de la recepción en el domicilio fiscal electrónico, no de la emisión o
   del vencimiento de pago. No se calcula una fecha de aceptación sin esa recepción.
 - [RG 4367/2018, texto vigente](https://biblioteca.afip.gob.ar/dcp/REAG01004367_2018_12_19),
@@ -95,8 +97,9 @@ aceptación por ARCA, autenticación ni encuadramiento real en el régimen FCE.
 Antes de producción siguen siendo necesarias una prueba autenticada autorizada
 en homologación y la revisión de los datos de la operación real.
 
-La regla temporal se verifica solo para el intervalo 01/11/2025 a 31/10/2026.
-Para fechas posteriores al 31/10/2026 se bloquea la representación y hay que
+La validación de emisión y el PDF comparten los dos intervalos anteriores. Una
+reimpresión cita la resolución aplicable a la fecha original del comprobante.
+Para fechas posteriores al 31/10/2027 se bloquea la representación FCE y hay que
 revisar fuentes oficiales, actualizar la regla y sus pruebas. No se presupone
 una prórroga ni el retorno automático a otro plazo. Tampoco se calcula una fecha
 de aceptación sin conocer la recepción en el domicilio fiscal electrónico.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
+from typing import NamedTuple
 
 
 def validate_emission_place(value: str | None, *, required: bool = False) -> str | None:
@@ -15,11 +16,32 @@ def validate_emission_place(value: str | None, *, required: bool = False) -> str
     return value
 
 
+class AcceptanceRule(NamedTuple):
+    start: date
+    end: date
+    resolution: str
+    days: int
+
+    def citation(self) -> str:
+        return (
+            f"Plazo: Resolución {self.resolution}, vigente del "
+            f"{self.start:%d-%m-%Y} al {self.end:%d-%m-%Y}."
+        )
+
+
+def acceptance_rule(invoice_date: str) -> AcceptanceRule:
+    when = date.fromisoformat(invoice_date)
+    for rule in (
+        AcceptanceRule(date(2025, 11, 1), date(2026, 10, 31), "219/2025", 21),
+        AcceptanceRule(date(2026, 11, 1), date(2027, 10, 31), "424/2026", 21),
+    ):
+        if rule.start <= when <= rule.end:
+            return rule
+    raise ValueError("Revisar normativa FCE: fecha fuera de la vigencia verificada")
+
+
 def acceptance_days(invoice_date: str) -> int:
-    # Resolution 219/2025, art. 1. Do not silently extend an expired exception.
-    if date(2025, 11, 1) <= date.fromisoformat(invoice_date) <= date(2026, 10, 31):
-        return 21
-    raise ValueError("Revisar normativa FCE: fecha fuera de la vigencia verificada (219/2025)")
+    return acceptance_rule(invoice_date).days
 
 
 def acceptance_legend(invoice_date: str) -> str:
