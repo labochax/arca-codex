@@ -90,20 +90,50 @@ def positive_money(value: str) -> str:
     return f"{Decimal(value):.2f}"
 
 
-class ProductLine(StrictModel):
-    """One domestic article sold by the unit. A: net unit price; B: final unit price."""
+class ProductAmounts(StrictModel):
+    quantity: int = Field(strict=True, ge=1, le=999999)
+    unit_price: str
+    _price = field_validator("unit_price")(positive_money)
 
+    @property
+    def subtotal(self) -> Decimal:
+        return Decimal(self.unit_price) * self.quantity
+
+
+class SaleReference(StrictModel):
     ordinary_sale_confirmed: Literal[True] = Field(
         description="Confirmar que corresponde A/B común, sin FCE, percepciones ni requisitos especiales."
     )
-    quantity: int = Field(strict=True, ge=1, le=999999)
-    unit_price: str
     sale_id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,50}$")
-    _price = field_validator("unit_price")(positive_money)
+
+
+class ProductLine(SaleReference, ProductAmounts):
+    """Formato original de un artículo; conservar los borradores y sus hashes."""
+
+
+class Article(ProductAmounts):
+    description: str = Field(min_length=1, max_length=240)
+
+    @field_validator("description")
+    @classmethod
+    def single_line(cls, value: str) -> str:
+        if not value.strip() or not value.isprintable():
+            raise ValueError("Indicar la descripción del artículo en un solo renglón")
+        return value.strip()
+
+
+class ProductOrder(SaleReference):
+    """Pedido en pesos con una sola alícuota de IVA. Precios netos en A; finales en B."""
+
+    items: list[Article] = Field(min_length=1, max_length=100)
+
+    @property
+    def subtotal(self) -> Decimal:
+        return sum((line.subtotal for line in self.items), Decimal(0))
 
 
 class Invoice(StrictModel):
-    """Deliberately narrow: one service or domestic product line, ARS, identified domestic recipient."""
+    """Deliberately narrow: one service or one domestic product order, ARS, identified domestic recipient."""
 
     voucher_type: Literal[1, 6, 11, 211]
     recipient_cuit: str
@@ -116,7 +146,7 @@ class Invoice(StrictModel):
     vat_id: Literal[3, 4, 5, 6] | None = None
     vat_amount: str | None = None
     invoice_date: date
-    product: ProductLine | None = None
+    product: ProductOrder | ProductLine | None = None
     service_from: date | None = None
     service_to: date | None = None
     due_date: date | None = None
@@ -178,8 +208,10 @@ class Invoice(StrictModel):
             if any(v is not None for v in (self.service_from, self.service_to, self.due_date)):
                 raise ValueError("Productos: omitir período de servicio y vencimiento")
             subtotal = self.net_amount if self.voucher_type == 1 else self.total
-            if Decimal(self.product.unit_price) * self.product.quantity != Decimal(subtotal):
-                raise ValueError("Cantidad por precio unitario no coincide con el subtotal")
+            if self.product.subtotal != Decimal(subtotal):
+                raise ValueError(
+                    "La suma de los artículos (cantidad por precio unitario) no coincide con el subtotal"
+                )
         elif None in (self.service_from, self.service_to, self.due_date):
             raise ValueError("Servicio requiere período y vencimiento")
         elif self.service_to < self.service_from:
@@ -193,6 +225,22 @@ class Invoice(StrictModel):
         elif any([self.cbu, self.cbu_alias, self.transfer]):
             raise ValueError("Los opcionales FCE no corresponden a Factura C común")
         return self
+
+    def display_lines(self):
+        """Description, units, unit price and subtotal in invoice order."""
+        if isinstance(self.product, ProductOrder):
+            for item in self.product.items:
+                yield item.description, item.quantity, item.unit_price, item.subtotal
+        elif self.product:
+            yield (
+                self.description,
+                self.product.quantity,
+                self.product.unit_price,
+                self.product.subtotal,
+            )
+        else:
+            price = self.net_amount if self.voucher_type == 1 else self.total
+            yield self.description, 1, price, price
 
     def validate_issue_date(self, current_date: date | None = None):
         current_date = current_date or today()

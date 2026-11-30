@@ -319,7 +319,11 @@ def prepare_email(
         subject if subject is not None else f"{kind} {number} - {summary['issuer']['name']}"
     )
     product = inv.get("product")
-    if product:
+    if product and "items" in product:
+        operation_detail = "\n".join(
+            f"{line['quantity']} u. × {line['description']}" for line in product["items"]
+        )
+    elif product:
         operation_detail = f"Cantidad: {product['quantity']} unidades."
     else:
         start, end = (
@@ -332,7 +336,9 @@ def prepare_email(
     lines = [
         "Hola " + ", ".join(r["name"] for r in recipients) + ",",
         "",
-        f"Adjunto la {kind} {number} por el siguiente {'producto' if product else 'servicio'}:",
+        f"Adjunto la {kind} {number} con el siguiente detalle de productos:"
+        if product and "items" in product
+        else f"Adjunto la {kind} {number} por el siguiente {'producto' if product else 'servicio'}:",
         inv["description"],
         operation_detail,
         f"Importe total: ARS $ {amount(inv['total'])}.",

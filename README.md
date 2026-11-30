@@ -32,7 +32,7 @@ si corresponde FCE: el usuario confirma régimen, tipo, autorización y condici�
 La aceptación, cancelación o negociación de FCE en WSFEcred está fuera de alcance.
 Una FCE ya cobrada puede requerir gestión posterior de cancelación en el Registro FCE.
 
-**Productos (A/B común):** una venta interna en pesos de un único artículo, con varias unidades enteras y una sola alícuota. [Datos y ejemplo](docs/PERFILES_Y_CONTROL.md#venta-de-productos).
+**Productos (A/B común):** una venta interna en pesos de 1 a 100 renglones, cada uno con su descripción, cantidad entera y precio; una sola alícuota por factura. [Datos y ejemplo](docs/PERFILES_Y_CONTROL.md#venta-de-productos).
 
 ## Instalación
 

@@ -20,10 +20,11 @@ from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
+from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .authorization import validate_authorization
-from .models import Invoice
+from .models import Invoice, ProductOrder
 from .representation import (
     acceptance_legend,
     acceptance_rule,
@@ -80,6 +81,49 @@ def qr_url(summary, result):
     )
 
 
+class InvoicePages(Canvas):
+    """Add page counts and carried amounts after the table has actually flowed."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self._finished_pages = []
+        self.invoice_carry = Decimal(0)
+
+    def showPage(self):
+        self._finished_pages.append(dict(self.__dict__))
+        self._startPage()
+
+    def save(self):
+        count = len(self._finished_pages)
+        previous = Decimal(0)
+        for state in self._finished_pages:
+            self.__dict__.update(state)
+            page = self.getPageNumber()
+            self.setFont("ArcaSans", 7)
+            self.drawRightString(192 * mm, 9 * mm, f"Hoja {page} de {count}")
+            if page > 1:
+                self.drawString(
+                    18 * mm, A4[1] - 11 * mm, "Transporte de hoja anterior: $ " + amount(previous)
+                )
+            if page < count:
+                self.drawRightString(
+                    192 * mm, 15 * mm, "Subtotal a transportar: $ " + amount(self.invoice_carry)
+                )
+            previous = self.invoice_carry
+            super().showPage()
+        super().save()
+
+
+class LineSubtotal(Paragraph):
+    def __init__(self, value, style):
+        self.line_amount = Decimal(value)
+        super().__init__("$ " + amount(value), style)
+
+    def draw(self):
+        self.canv.invoice_carry += self.line_amount
+        super().draw()
+
+
 def render_invoice(
     summary: dict,
     result: dict | None,
@@ -89,7 +133,7 @@ def render_invoice(
     technical_sample: bool = False,
 ):
     # Never mutate the persisted summary to add presentation-only metadata.
-    Invoice.model_validate(summary["invoice"])
+    invoice = Invoice.model_validate(summary["invoice"])
     issuer, inv = summary["issuer"], summary["invoice"]
     authorized = bool(result and result.get("cae"))
     production = summary["environment"] == "produccion"
@@ -307,6 +351,7 @@ def render_invoice(
         ),
         Spacer(1, 3 * mm),
     ]
+    multi = isinstance(invoice.product, ProductOrder)
     lines = Table(
         [
             [
@@ -315,26 +360,18 @@ def render_invoice(
                 p("Precio unitario", "Money"),
                 p("Subtotal", "Money"),
             ],
-            [
-                p(inv["description"]),
-                p(
-                    f"{inv['product']['quantity']} u." if inv.get("product") else "1 unidad",
-                    "Quantity",
-                ),
-                p(
-                    "$ "
-                    + amount(
-                        inv["product"]["unit_price"]
-                        if inv.get("product")
-                        else (inv.get("net_amount") if inv["voucher_type"] == 1 else inv["total"])
+            *[
+                [
+                    p(description),
+                    p(f"{qty} u." if invoice.product else "1 unidad", "Quantity"),
+                    p("$ " + amount(unit), "Money"),
+                    (
+                        LineSubtotal(subtotal, styles["Money"])
+                        if multi
+                        else p("$ " + amount(subtotal), "Money")
                     ),
-                    "Money",
-                ),
-                p(
-                    "$ "
-                    + amount(inv.get("net_amount") if inv["voucher_type"] == 1 else inv["total"]),
-                    "Money",
-                ),
+                ]
+                for description, qty, unit, subtotal in invoice.display_lines()
             ],
         ],
         colWidths=[84 * mm, 23 * mm, 34 * mm, 33 * mm],
@@ -455,9 +492,21 @@ def render_invoice(
         canvas.saveState()
         canvas.setFont("ArcaSans", 7)
         canvas.drawString(18 * mm, 9 * mm, label)
-        canvas.drawRightString(192 * mm, 9 * mm, f"Página {document.page}")
+        if multi:
+            canvas.drawCentredString(
+                119 * mm,
+                9 * mm,
+                f"Factura {invoice.voucher_class} · {summary['point_of_sale']:05d}-{number}",
+            )
+        else:
+            canvas.drawRightString(192 * mm, 9 * mm, f"Página {document.page}")
         canvas.restoreState()
 
-    doc.build(story, onFirstPage=page_marks, onLaterPages=page_marks)
+    doc.build(
+        story,
+        onFirstPage=page_marks,
+        onLaterPages=page_marks,
+        canvasmaker=InvoicePages if multi else Canvas,
+    )
     write_private(path, buffer.getvalue())
     return str(path)
