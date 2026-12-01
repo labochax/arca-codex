@@ -12,6 +12,7 @@ from .authorization import validate_authorization
 from .engine import Engine
 from .models import Invoice, today
 from .pdf import render_invoice
+from .profiles import check_selection, list_profiles, public_profile, selection_for
 from .soap import Wsfe
 from .storage import data_home, load_profile
 
@@ -19,6 +20,8 @@ mcp = FastMCP(
     "ARCA Codex",
     instructions="Facturas A/B/C y FCE C de servicios; productos en el mercado interno en A/B común. Moneda ARS. "
     "Consultar revenue_status para monotributo y mostrar advertencias antes de emitir. "
+    "Antes de cargar una factura, listar los perfiles de las conexiones ARCA disponibles, "
+    "preguntar ¿Quién factura? si es ambiguo y usar select_billing_profile en la conexión elegida. "
     "Preparar y mostrar datos antes de emitir. Nunca pedir claves, certificados o contraseñas por chat. "
     "Ante estado uncertain usar reconcile_invoice; nunca reintentar la emisión. "
     "Antes de archivar preguntar fecha del nombre y carpeta con invoice_output_options. "
@@ -32,6 +35,9 @@ READ = ToolAnnotations(
 )
 LOCAL = ToolAnnotations(
     readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=False
+)
+LOCAL_READ = ToolAnnotations(
+    readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=False
 )
 WRITE = ToolAnnotations(
     readOnlyHint=False, destructiveHint=True, idempotentHint=True, openWorldHint=True
@@ -53,14 +59,7 @@ def configuration_status() -> dict[str, Any]:
     p = load_profile(root)
     return {
         "configured": True,
-        "environment": p.environment,
-        "issuer_cuit": p.issuer.cuit,
-        "point_of_sale": p.point_of_sale,
-        "production_enabled": p.production_enabled,
-        "tax_regime": p.issuer.tax_regime,
-        "certificate_cuit": p.certificate_cuit or p.issuer.cuit,
-        "delegation_confirmed": p.delegation_confirmed,
-        "ordinary_a_authorized": p.ordinary_a_authorized,
+        **public_profile(p),
         "supported_vouchers": [1, 6]
         if p.issuer.tax_regime == "responsable_inscripto"
         else [11]
@@ -69,15 +68,27 @@ def configuration_status() -> dict[str, Any]:
     }
 
 
-@mcp.tool(annotations=READ)
+@mcp.tool(annotations=LOCAL_READ)
 def list_billing_profiles() -> dict[str, Any]:
-    """Listar perfiles privados sin secretos ni cambiar el emisor de esta conexión."""
-    from .profiles import list_profiles
-
+    """Listar emisores de esta carpeta base. current_connection identifica quién factura aquí."""
     return {
+        "question": "¿Quién factura?",
         "profiles": list_profiles(),
         "notice": "Cada conexión conserva su perfil; elegir explícitamente el servidor del emisor antes de preparar",
     }
+
+
+@mcp.tool(annotations=LOCAL_READ)
+def select_billing_profile(profile_id: str) -> dict[str, Any]:
+    """Validar la opción elegida aquí. Pasar issuer_selection a preview_invoice, prepare_invoice e issue_invoice. No emite."""
+    root = data_home()
+    return selection_for(root, load_profile(root), profile_id)
+
+
+def selected_engine(issuer_selection: str):
+    e = engine()
+    check_selection(e.root, e.profile, issuer_selection)
+    return e
 
 
 @mcp.tool(annotations=LOCAL)
@@ -132,9 +143,11 @@ def billing_parameters(voucher_class: Literal["A", "B", "C"] = "C") -> dict[str,
 
 
 @mcp.tool(annotations=LOCAL)
-def preview_invoice(invoice: Invoice, emission_place: str | None = None) -> dict[str, Any]:
+def preview_invoice(
+    invoice: Invoice, issuer_selection: str, emission_place: str | None = None
+) -> dict[str, Any]:
     """Validar una factura y generar un PDF BORRADOR sin conectarse a ARCA. Ver esquema en skill."""
-    e = engine()
+    e = selected_engine(issuer_selection)
     summary = e.preview(invoice)
     path = e.root / "previews" / delivery.pdf_filename(summary, draft=True)
     return {
@@ -164,16 +177,17 @@ def preview_prepared_invoice(draft_id: str, emission_place: str | None = None) -
         readOnlyHint=False, destructiveHint=False, idempotentHint=True, openWorldHint=True
     )
 )
-def prepare_invoice(invoice: Invoice, request_key: str) -> dict[str, Any]:
+def prepare_invoice(invoice: Invoice, request_key: str, issuer_selection: str) -> dict[str, Any]:
     """Preparar borrador persistente con número consultado en ARCA. No emitir.
     Mostrar summary y pedir aprobación del usuario. Reutilizar request_key en reintentos."""
-    return engine().prepare(invoice, request_key)
+    return selected_engine(issuer_selection).prepare(invoice, request_key)
 
 
 @mcp.tool(annotations=WRITE)
 def issue_invoice(
     draft_id: str,
     confirmation: str,
+    issuer_selection: str,
     emission_place: str | None = None,
     revenue_confirmation: str | None = None,
 ) -> dict[str, Any]:
@@ -181,7 +195,7 @@ def issue_invoice(
     del usuario sobre el resumen exacto y confirmation retornado por prepare_invoice.
     Para FCE requiere emission_place confirmado en el resumen mostrado al usuario.
     El hash vincula los datos; no prueba consentimiento humano. Ante uncertain conciliar."""
-    return engine().emit(
+    return selected_engine(issuer_selection).emit(
         draft_id,
         confirmation,
         emission_place=emission_place,

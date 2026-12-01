@@ -39,8 +39,11 @@ def test_names_use_service_period_and_arca_identity(issued):
 
 
 def test_unprepared_preview_keeps_an_explicit_nonfiscal_filename(issued, invoice):
-    _, _, arca = issued
-    preview = server.preview_invoice(invoice, "Localidad de prueba")
+    from arca_codex.profiles import profile_id, selection_for
+
+    e, _, arca = issued
+    selection = selection_for(e.root, e.profile, profile_id(e.root, e.profile))["issuer_selection"]
+    preview = server.preview_invoice(invoice, selection, "Localidad de prueba")
     filename = Path(preview["pdf_path"]).name
     assert filename.startswith("BORRADOR - 2026-09 - sep - ")
     assert "SIN-NUMERO-" in filename and arca.calls == 1

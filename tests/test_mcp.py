@@ -24,6 +24,7 @@ def test_stdio_server_discovers_tools_without_credentials(tmp_path):
                     "import_revenue_history",
                     "revenue_status",
                     "list_billing_profiles",
+                    "select_billing_profile",
                     "arca_health",
                     "billing_parameters",
                     "preview_invoice",
@@ -41,6 +42,11 @@ def test_stdio_server_discovers_tools_without_credentials(tmp_path):
                     "invoice_email_status",
                     "record_invoice_email_result",
                 }
+                for tool in tools.tools:
+                    if tool.name in {"preview_invoice", "prepare_invoice", "issue_invoice"}:
+                        assert "issuer_selection" in tool.inputSchema["required"]
+                menu = await session.call_tool("list_billing_profiles", {})
+                assert menu.structuredContent["profiles"] == []
                 issue = next(t for t in tools.tools if t.name == "issue_invoice")
                 assert issue.annotations.destructiveHint is True
                 consult = next(t for t in tools.tools if t.name == "consult_invoice")

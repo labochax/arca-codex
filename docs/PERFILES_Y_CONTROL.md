@@ -4,6 +4,7 @@
 
 - [Qué soporta](#qué-soporta)
 - [Control del monotributo](#control-del-monotributo)
+- [Elegir quién factura](#elegir-quién-factura)
 - [Alta de otro emisor](#alta-de-otro-emisor)
 - [Empresas](#empresas)
 - [Puesta en marcha y límites](#puesta-en-marcha-y-límites)
@@ -115,6 +116,32 @@ Para instalaciones anteriores sin política, la configuración no se altera: el 
 informa `configured=false` y no asegura margen; las emisiones mantienen el flujo previo.
 Para activarlo hay que configurar categoría e historial, NO reinstalar certificados.
 Las alertas aparecen al usar las herramientas; no se programa ningún envío o vigilancia.
+
+## Elegir quién factura
+
+Al empezar una factura, podés decir **«Quiero facturar»**. Si hay más de una opción y no
+especificaste cuál usar, Codex pregunta **«¿Quién factura?»** antes de pedir datos al cliente.
+Muestra razón social, CUIT **emisor**, régimen, ambiente (prueba o producción) y punto de venta.
+Un representante puede firmar por varias empresas: para elegir, mirá el CUIT de la empresa
+que **emite** la factura. Si ya dijiste cuál usar y coincide con una sola opción, Codex
+identifica ese perfil sin hacerte repetir la elección.
+
+Cada conexión MCP conserva su propio perfil. Las conexiones que comparten una carpeta base
+ven la misma lista; si usás carpetas base separadas, el cliente reúne las opciones de las
+conexiones ARCA disponibles. Listar un perfil configurado no significa que su conexión
+esté registrada: si falta, seguí el paso de registro de abajo. No hace falta modificar
+la conexión de tu monotributo para agregar una empresa.
+
+**Para otros clientes MCP:** llamar a `list_billing_profiles` en las conexiones ARCA
+disponibles, reunir opciones por `profile_id` (ignorar las no configuradas), y usar
+`select_billing_profile(profile_id)` en la conexión donde esa opción tiene
+`current_connection=true`. Mostrar el emisor seleccionado. Pasar el `issuer_selection`
+devuelto a `preview_invoice`, `prepare_invoice` e `issue_invoice` en esa misma conexión.
+Estos tres comandos requieren ahora el parámetro también para un emisor único.
+La selección no modifica el emisor activo, no crea relaciones en ARCA, ni habilita o
+confirma una emisión. Si cambia la identidad del perfil, volver a mostrar las opciones.
+Para recuperar un borrador previo, seleccionar el perfil original y revisar ese mismo
+borrador antes de autorizarlo, sin crear otra operación.
 
 ## Alta de otro emisor
 
