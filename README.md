@@ -23,14 +23,16 @@ sintéticos; requieren su propia puesta en marcha autenticada en homologación.
 - Guarda la clave privada cifrada fuera del repositorio; la contraseña y los tickets
   WSAA van al llavero del sistema operativo. Nunca necesita la clave fiscal en el MCP.
 
-**Alcance v0.2:** una línea de servicio, cantidad 1, ARS y receptor identificado por CUIT.
+**Servicios:** una línea de servicio, cantidad 1, ARS y receptor identificado por CUIT.
 Monotributista: C (11) y FCE C (211). Emisor exento: C común (11).
 Responsable inscripto: A común (1) o B (6), una alícuota explícita y sin otros tributos.
-No emite E, FCE A/B, M, A con leyendas especiales, notas de crédito/débito, productos,
+No emite E, FCE A/B, M, A con leyendas especiales, notas de crédito/débito, operaciones mixtas,
 moneda extranjera o consumidores sin CUIT. No determina el encuadramiento real ni
 si corresponde FCE: el usuario confirma régimen, tipo, autorización y condición del receptor.
 La aceptación, cancelación o negociación de FCE en WSFEcred está fuera de alcance.
 Una FCE ya cobrada puede requerir gestión posterior de cancelación en el Registro FCE.
+
+**Productos (A/B común):** una venta interna en pesos de 1 a 100 renglones, cada uno con su descripción, cantidad entera y precio; una sola alícuota por factura. [Datos y ejemplo](docs/PERFILES_Y_CONTROL.md#venta-de-productos).
 
 ## Instalación
 

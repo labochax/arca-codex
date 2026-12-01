@@ -192,3 +192,180 @@ def test_doctor_rejects_wrong_or_blocked_point(tmp_path, profile, monkeypatch, p
     with pytest.raises(SystemExit) as error:
         cli.main()
     assert error.value.code == 1
+
+
+def product_sale(invoice, kind=1):
+    data = business_invoice(invoice, kind)
+    for key in ("service_from", "service_to", "due_date"):
+        data.pop(key)
+    data.update(
+        description="Artículo sintético",
+        product={
+            "ordinary_sale_confirmed": True,
+            "quantity": 4,
+            "unit_price": "250" if kind == 1 else "302.50",
+            "sale_id": "PED-001",
+        },
+    )
+    return data
+
+
+@pytest.mark.parametrize("kind,price", [(1, "250,00"), (6, "302,50")])
+def test_product_reconciliation_pdf_and_delivery(tmp_path, profile, invoice, arca, kind, price):
+    from arca_codex.delivery import filing_period, prepare_email
+
+    data = product_sale(invoice, kind)
+    arca.iva_conditions = lambda voucher_class: [
+        {"Id": data["recipient_iva_id"], "Desc": data["recipient_iva_label"]}
+    ]
+    arca.vat_rates = lambda: [{"Id": "5"}]
+    e = Engine(business_profile(profile), tmp_path, arca)
+    draft = e.prepare(data, "product-test-001")
+    with pytest.raises(ValueError, match="idempotencia"):
+        e.prepare({**data, "description": "Otra cosa"}, "product-test-002")
+    arca.fail = True
+    assert e.emit(draft["draft_id"], draft["confirmation"])["state"] == "uncertain"
+    result = e.reconcile(draft["draft_id"])
+    assert result["state"] == "authorized" and arca.calls == 1
+    assert (
+        arca.remote["Concepto"] == 1
+        and arca.remote["CondicionIVAReceptorId"] == data["recipient_iva_id"]
+    )
+    assert not {"FchServDesde", "FchServHasta", "FchVtoPago"} & arca.remote.keys()
+    summary = result["summary"]
+    path = tmp_path / "producto.pdf"
+    render_invoice(summary, result["result"], path)
+    text = PdfReader(path).pages[0].extract_text()
+    for x in ("Artículo sintético", "4 u.", "Venta de productos", price, "1.210,00"):
+        assert x in text
+    assert "Período facturado" not in text
+    assert filing_period(summary) == data["invoice_date"]
+    msg = prepare_email(
+        tmp_path, e.get(draft["draft_id"]), path, name="Prueba", email="test@example.com"
+    )
+    assert "producto" in msg["body"] and "4 unidades" in msg["body"]
+    assert "Período:" not in msg["body"]
+
+
+def test_product_limits(invoice):
+    from datetime import date
+
+    data = product_sale(invoice)
+    for change in ({"quantity": 0}, {"quantity": 1.5}, {"unit_price": "251"}, {"sale_id": ""}):
+        with pytest.raises(ValidationError):
+            Invoice(**{**data, "product": {**data["product"], **change}})
+    with pytest.raises(ValidationError):
+        Invoice(**{**data, "service_from": data["invoice_date"]})
+    with pytest.raises(ValidationError):
+        Invoice(**{**invoice, "product": data["product"]})
+    inv = Invoice(**data)
+    inv.validate_issue_date(date(2026, 10, 11))
+    with pytest.raises(ValueError, match="ventana"):
+        inv.validate_issue_date(date(2026, 10, 10))
+    with pytest.raises(ValueError, match="mes"):
+        Invoice(**{**data, "invoice_date": "2026-11-01"}).validate_issue_date(date(2026, 10, 31))
+
+
+def multi_sale(invoice, kind=1):
+    data = product_sale(invoice, kind)
+    original = data["product"]
+    data["product"] = {
+        "sale_id": original["sale_id"],
+        "ordinary_sale_confirmed": True,
+        "items": [
+            {
+                "description": "Modelo A - Talle 38",
+                "quantity": 2,
+                "unit_price": "125" if kind == 1 else "151.25",
+            },
+            {
+                "description": "Modelo B - Talle 39",
+                "quantity": 3,
+                "unit_price": "250" if kind == 1 else "302.50",
+            },
+        ],
+    }
+    return data
+
+
+@pytest.mark.parametrize("kind", [1, 6])
+def test_multi_product_reconcile_and_delivery(tmp_path, profile, invoice, arca, kind):
+    from arca_codex.delivery import prepare_email
+
+    data = multi_sale(invoice, kind)
+    e = Engine(business_profile(profile), tmp_path, arca)
+    arca.iva_conditions = lambda voucher_class: [
+        {"Id": data["recipient_iva_id"], "Desc": data["recipient_iva_label"]}
+    ]
+    arca.vat_rates = lambda: [{"Id": "5"}]
+    draft = e.prepare(data, "multi-order")
+    data["product"]["items"].reverse()
+    with pytest.raises(ValueError, match="idempotencia"):
+        e.prepare(data, "multi-order")
+    arca.fail = True
+    assert e.emit(draft["draft_id"], draft["confirmation"])["state"] == "uncertain"
+    result = e.reconcile(draft["draft_id"])
+    assert result["state"] == "authorized" and arca.calls == 1
+    assert arca.remote["Concepto"] == 1 and arca.remote["ImpTotal"] == "1210.00"
+    assert arca.remote["Iva"]["AlicIva"] == [{"Id": 5, "Importe": "210.00", "BaseImp": "1000.00"}]
+    pdf = tmp_path / "multi.pdf"
+    render_invoice(result["summary"], result["result"], pdf)
+    pages = PdfReader(pdf).pages
+    text = pages[0].extract_text()
+    assert len(pages) == 1 and "Hoja 1 de 1" in text
+    assert text.index("Modelo A - Talle 38") < text.index("Modelo B - Talle 39")
+    subtotals = ["250,00", "750,00"] if kind == 1 else ["302,50", "907,50"]
+    assert all("$ " + v in text for v in subtotals)
+    msg = prepare_email(
+        tmp_path, e.get(draft["draft_id"]), pdf, name="Prueba", email="test@example.com"
+    )
+    assert "2 u. × Modelo A" in msg["body"] and "3 u. × Modelo B" in msg["body"]
+
+
+def test_many_pages_carry_each_line_once(tmp_path, profile, invoice):
+    data = multi_sale(invoice)
+    data["product"]["items"] = [
+        {"description": f"Variante {i:03d}", "quantity": 1, "unit_price": "10.00"}
+        for i in range(100)
+    ]
+    summary = Engine(business_profile(profile), tmp_path, None).preview(data)
+    path = tmp_path / "extenso.pdf"
+    render_invoice(summary, None, path)
+    pages = PdfReader(path).pages
+    assert len(pages) >= 3
+    import re
+
+    from arca_codex.pdf import amount
+
+    count = 0
+    for i, page in enumerate(pages, 1):
+        text = page.extract_text()
+        assert f"Hoja {i} de {len(pages)}" in text
+        if i > 1:
+            assert f"Transporte de hoja anterior: $ {amount(count * 10)}" in text
+        ids = list(map(int, re.findall(r"Variante (\d{3})", text)))
+        assert ids == list(range(count, count + len(ids)))
+        count += len(ids)
+        if i < len(pages):
+            assert f"Subtotal a transportar: $ {amount(count * 10)}" in text
+    assert count == 100
+
+
+@pytest.mark.parametrize("bad", ["empty", "mixed", "sum", "excess", "ambiguous", "fraction"])
+def test_order_validation(invoice, bad):
+    data = multi_sale(invoice)
+    order = data["product"]
+    if bad == "empty":
+        order["items"] = []
+    elif bad == "mixed":
+        order["items"][0]["vat_id"] = 4
+    elif bad == "sum":
+        order["items"][0]["unit_price"] = "125.01"
+    elif bad == "excess":
+        order["items"] *= 51
+    elif bad == "ambiguous":
+        order["quantity"], order["unit_price"] = 4, "250"
+    else:
+        order["items"][0]["quantity"] = 1.5
+    with pytest.raises(ValidationError):
+        Invoice(**data)

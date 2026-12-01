@@ -37,7 +37,7 @@ def simulated_authorization(summary):
         },
         "FeDetResp": {
             "FECAEDetResponse": {
-                "Concepto": 2,
+                "Concepto": inv.detail(summary["number"])["Concepto"],
                 "DocTipo": 80,
                 "DocNro": inv.recipient_cuit,
                 "CbteDesde": summary["number"],
@@ -88,6 +88,48 @@ def synthetic_snapshot():
     return {"draft_id": "synthetic-demo-not-persisted", "state": "prepared", "summary": summary}
 
 
+def product_snapshot(kind):
+    """Two domestic articles, one VAT rate. Never load a taxpayer profile."""
+    snap = synthetic_snapshot()
+    summary = snap["summary"]
+    summary["issuer"]["tax_regime"] = "responsable_inscripto"
+    summary["issuer"]["gross_income_registration"] = "Inscripción ficticia"
+    inv = summary["invoice"]
+    for key in ("service_from", "service_to", "due_date", "cbu", "transfer"):
+        del inv[key]
+    is_a = kind == "A"
+    inv.update(
+        voucher_type=1 if is_a else 6,
+        recipient_iva_id=1 if is_a else 5,
+        recipient_iva_label="IVA Responsable Inscripto" if is_a else "Consumidor Final",
+        recipient_name="CLIENTE FICTICIO",
+        description="Pedido de muestra",
+        commercial_reference="DEMO-ART",
+        net_amount="1600.00",
+        vat_id=5,
+        vat_amount="336.00",
+        total="1936.00",
+        product={
+            "ordinary_sale_confirmed": True,
+            "sale_id": "PED-DEMO-" + kind,
+            "items": [
+                {
+                    "description": "Caja chica",
+                    "quantity": 3,
+                    "unit_price": "200.00" if is_a else "242.00",
+                },
+                {
+                    "description": "Caja grande",
+                    "quantity": 2,
+                    "unit_price": "500.00" if is_a else "605.00",
+                },
+            ],
+        },
+    )
+    summary["invoice"] = Invoice.model_validate(inv).model_dump(mode="json")
+    return snap
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -95,9 +137,14 @@ def main():
     )
     parser.add_argument("--output-dir", type=Path, default=Path("output/pdf"))
     parser.add_argument("--emission-place", help="Solo si fue confirmado por el usuario")
+    parser.add_argument("--productos", choices=("A", "B"), help="Muestra offline con dos artículos")
     args = parser.parse_args()
+    if args.snapshot and args.productos:
+        parser.error("Usar un snapshot o --productos, no ambos")
     original = args.snapshot.read_bytes() if args.snapshot else None
     snapshot = json.loads(original) if original is not None else synthetic_snapshot()
+    if args.productos:
+        snapshot = product_snapshot(args.productos)
     emission_place = args.emission_place
     if not args.snapshot and not emission_place:
         emission_place = "Localidad ficticia de prueba"
@@ -106,8 +153,9 @@ def main():
         raise ValueError("Solo se admite una copia de un borrador preparado en homologación")
     identity = digest(summary)
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    draft = args.output_dir / "demo-fce-borrador.pdf"
-    sample = args.output_dir / "demo-fce-muestra-qr.pdf"
+    prefix = f"demo-productos-{args.productos}" if args.productos else "demo-fce"
+    draft = args.output_dir / f"{prefix}-borrador.pdf"
+    sample = args.output_dir / f"{prefix}-muestra-qr.pdf"
     render_invoice(summary, None, draft, emission_place=emission_place)
     result = simulated_authorization(summary)
     render_invoice(summary, result, sample, emission_place=emission_place, technical_sample=True)
@@ -117,17 +165,31 @@ def main():
     checks = {}
     for pdf in (draft, sample):
         reader = PdfReader(pdf)
-        assert len(reader.pages) == 1, "Revisar visualmente si se amplía a varias páginas"
-        prefix = args.output_dir / pdf.stem
-        subprocess.run(
-            [renderer, "-png", "-r", "180", "-singlefile", str(pdf), str(prefix)],
-            check=True,
-            capture_output=True,
-        )
-        with Image.open(prefix.with_suffix(".png")) as image:
-            codes = zxingcpp.read_barcodes(image)
-        text = reader.pages[0].extract_text()
-        assert "SIN VALIDEZ FISCAL" in text
+        codes = []
+        for i, page in enumerate(reader.pages, 1):
+            stem = pdf.stem if len(reader.pages) == 1 else f"{pdf.stem}-hoja-{i}"
+            image_path = args.output_dir / stem
+            subprocess.run(
+                [
+                    renderer,
+                    "-png",
+                    "-r",
+                    "180",
+                    "-f",
+                    str(i),
+                    "-l",
+                    str(i),
+                    "-singlefile",
+                    str(pdf),
+                    str(image_path),
+                ],
+                check=True,
+                capture_output=True,
+            )
+            with Image.open(image_path.with_suffix(".png")) as image:
+                codes.extend(zxingcpp.read_barcodes(image))
+            assert "SIN VALIDEZ FISCAL" in page.extract_text()
+        text = "\n".join(page.extract_text() for page in reader.pages)
         assert f"Comprobante: {summary['number']:08d}" in text
         if pdf == draft:
             assert not codes and "CAE:" not in text
@@ -185,7 +247,9 @@ def main():
         synthetic_input=not bool(args.snapshot),
         checked_on=date.today().isoformat(),
     )
-    report = args.output_dir / "verificacion-qr.json"
+    report = args.output_dir / (
+        f"verificacion-qr-{args.productos}.json" if args.productos else "verificacion-qr.json"
+    )
     report.write_text(json.dumps(checks, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(checks, ensure_ascii=False, indent=2))
     print(sample.resolve())

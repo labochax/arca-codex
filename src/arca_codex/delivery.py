@@ -25,6 +25,8 @@ MONTHS = ("", "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oc
 
 
 def filing_period(summary: dict) -> str:
+    if summary["invoice"].get("product"):
+        return summary["invoice"]["invoice_date"]
     start = date.fromisoformat(summary["invoice"]["service_from"])
     end = date.fromisoformat(summary["invoice"]["service_to"])
     if start.year == end.year and start.month == end.month and start.day == 1:
@@ -316,17 +318,29 @@ def prepare_email(
     subject = header_value(
         subject if subject is not None else f"{kind} {number} - {summary['issuer']['name']}"
     )
-    start, end = (
-        date.fromisoformat(inv[key]).strftime("%d-%m-%Y") for key in ("service_from", "service_to")
-    )
+    product = inv.get("product")
+    if product and "items" in product:
+        operation_detail = "\n".join(
+            f"{line['quantity']} u. × {line['description']}" for line in product["items"]
+        )
+    elif product:
+        operation_detail = f"Cantidad: {product['quantity']} unidades."
+    else:
+        start, end = (
+            date.fromisoformat(inv[key]).strftime("%d-%m-%Y")
+            for key in ("service_from", "service_to")
+        )
+        operation_detail = f"Período: {start} al {end}."
     from .pdf import amount
 
     lines = [
         "Hola " + ", ".join(r["name"] for r in recipients) + ",",
         "",
-        f"Adjunto la {kind} {number} por el siguiente servicio:",
+        f"Adjunto la {kind} {number} con el siguiente detalle de productos:"
+        if product and "items" in product
+        else f"Adjunto la {kind} {number} por el siguiente {'producto' if product else 'servicio'}:",
         inv["description"],
-        f"Período: {start} al {end}.",
+        operation_detail,
         f"Importe total: ARS $ {amount(inv['total'])}.",
     ]
     if inv.get("payment_received_on"):

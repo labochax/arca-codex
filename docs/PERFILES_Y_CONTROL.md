@@ -18,8 +18,43 @@
 | Un tercero de cualquiera de los anteriores | Los del régimen representado | Relación WSFE válida y perfil propio |
 
 Las variantes M, A con retenciones/leyendas especiales, FCE A/B, E, notas de crédito/débito,
-productos, moneda extranjera, varias alícuotas o conceptos exentos/no gravados mezclados
+moneda extranjera, varias alícuotas o conceptos exentos/no gravados mezclados
 no están soportadas. No convertir una operación fuera de alcance para hacerla pasar.
+
+## Venta de productos
+
+Para una venta interna en pesos, un responsable inscripto puede preparar una A/B
+común con 1 a 100 renglones (un límite del programa). Todas las líneas deben
+compartir alícuota. Identificar modelo, talle u otra variante en la descripción
+de cada artículo. La descripción general resume el pedido; no reemplaza los
+renglones. Ejemplo A, precios unitarios netos:
+
+```json
+{"product":{"sale_id":"PED-001","ordinary_sale_confirmed":true,"items":[
+  {"description":"Caja chica","quantity":3,"unit_price":"200.00"},
+  {"description":"Caja grande","quantity":2,"unit_price":"500.00"}
+]}}
+```
+
+El neto es $1.600, el IVA al 21% es $336 y el total es $1.936. Para una B con
+los mismos importes los unitarios se ingresan finales ($242 y $605). En A la
+suma de renglones debe coincidir con el neto; en B, con el total. WSFEv1 recibe
+los importes fiscales agregados; el diario y el PDF conservan el detalle.
+Se conserva la lectura del formato anterior de un solo artículo.
+
+Para probar sin certificado ni empresa, desde la carpeta del proyecto ejecutar
+`uv run --group dev python scripts/pdf_sample.py --productos A` y repetir con
+`--productos B`. Requiere Poppler (`pdftoppm`) para verificar el QR. Los PDF de
+`output/pdf` indican **SIN VALIDEZ FISCAL**; el CAE es simulado. No hay conexión
+a ARCA, lectura del llavero ni cambios en perfiles. Para comprobar aceptación por
+WSFEv1 hace falta después una prueba autenticada en homologación.
+
+Confirmar primero que corresponde una factura común sin percepciones ni requisitos
+especiales. Conservar el mismo identificador del pedido del cliente en cada reintento.
+No incluir período ni vencimiento de servicios. El PDF se archiva por fecha de emisión.
+No se admiten ventas mixtas, descuentos separados, productos en
+facturas C ni ventas que requieran FCE. No dividir una operación para hacerla entrar.
+Probar primero en homologación. [Manual WSFEv1 de ARCA](https://www.arca.gob.ar/fe/ayuda/homologacion_externa.asp).
 
 ## Control del monotributo
 
