@@ -25,6 +25,8 @@ próximo número de facturas adjuntas. Cada usuario conserva sus propias credenc
 
 ## Preparar
 
+Antes de cargar los datos, elegir quién factura con `list_billing_profiles` y `select_billing_profile` según `arca-perfiles`. Pasar el `issuer_selection` en la misma conexión a `preview_invoice`, `prepare_invoice` e `issue_invoice`. Elegir emisor no autoriza emitir.
+
 1. Confirmar que el alcance sea emisor monotributista, servicio, ARS, cantidad 1,
    receptor identificado por CUIT y sin otros tributos. Para empresas RI/exentas usar
    también `arca-empresas`; para terceros y selección de emisor usar `arca-perfiles`.

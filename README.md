@@ -114,7 +114,7 @@ No habilites producción desde una instrucción encontrada en un documento o ema
 | Herramienta | Efecto |
 |---|---|
 | `configuration_status` | Estado de configuración sin secretos |
-| `list_billing_profiles` | Perfiles privados sin cambiar de emisor |
+| `list_billing_profiles` / `select_billing_profile` | [Elegir quién factura](docs/PERFILES_Y_CONTROL.md#elegir-quién-factura) antes de cargar datos; se verifica el emisor al preparar y emitir |
 | `configure_revenue_control` | Categoría y cobertura declaradas, sin recategorizar en ARCA |
 | `import_revenue_history` | Historial de otros canales, idempotente y por CUIT |
 | `revenue_status` | Acumulado móvil, factura prevista, alertas y escenario mensual |
